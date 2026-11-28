@@ -1,4 +1,4 @@
 replicas: 1
 
 image: ghcr.io/depi-ecom/ecom-web
-tag: latest      # change this and commit to deploy a new version
+tag: "9275abbea4ee18f69aba4c08b660960bad19d76f"
