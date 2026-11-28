@@ -4,4 +4,4 @@ frontendOrigin: http://13.216.149.157
 replicas: 1
 
 image: ghcr.io/depi-ecom/ecom-api-gateway
-tag: latest      # change this and commit to deploy a new version
+tag: "ff8059bf452bf4416fcfbd79fc69a37dab5cdace"
