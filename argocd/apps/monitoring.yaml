@@ -1,0 +1,161 @@
+# Prometheus and Grafana, installed from the community chart.
+# Kept small for 2 GiB nodes: no alert delivery, no disks (data is lost if a pod restarts).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io   # removing this file also removes everything it installed
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 92.17.0
+    helm:
+      releaseName: monitoring
+      valuesObject:
+        alertmanager:
+          enabled: false
+
+        # kubeadm only serves these on localhost, so they would show as "down"
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        kubeProxy:
+          enabled: false
+
+        prometheusOperator:
+          admissionWebhooks:
+            enabled: false
+          tls:
+            enabled: false
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 200Mi }
+
+        kube-state-metrics:
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { memory: 128Mi }
+
+        # Not on the database node: it is offline and cannot download the image
+        prometheus-node-exporter:
+          tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: marketly.io/role
+                        operator: NotIn
+                        values: [database]
+          resources:
+            requests: { cpu: 10m, memory: 24Mi }
+            limits: { memory: 64Mi }
+
+        prometheus:
+          prometheusSpec:
+            retention: 6h
+            scrapeInterval: 30s
+            resources:
+              requests: { cpu: 100m, memory: 350Mi }
+              limits: { memory: 700Mi }
+            # Each backend service already serves /metrics
+            additionalScrapeConfigs:
+              - job_name: marketly
+                static_configs:
+                  - targets: ["ecom-api-gateway.marketly.svc:8080"]
+                    labels: { service: api-gateway }
+                  - targets: ["ecom-user.marketly.svc:3001"]
+                    labels: { service: user }
+                  - targets: ["ecom-catalog.marketly.svc:3002"]
+                    labels: { service: catalog }
+                  - targets: ["ecom-search.marketly.svc:3003"]
+                    labels: { service: search }
+                  - targets: ["ecom-cart.marketly.svc:3004"]
+                    labels: { service: cart }
+                  - targets: ["ecom-order.marketly.svc:3005"]
+                    labels: { service: order }
+                  - targets: ["ecom-payment.marketly.svc:3006"]
+                    labels: { service: payment }
+
+        grafana:
+          # The password is created once on the cluster and never committed. Without
+          # this the chart makes a new random password every time Argo CD renders it.
+          admin:
+            existingSecret: grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
+          # Port 30300 on the public node; Terraform limits who can reach it
+          service:
+            type: NodePort
+            nodePort: 30300
+          resources:
+            requests: { cpu: 50m, memory: 160Mi }
+            limits: { memory: 400Mi }
+          sidecar:
+            resources:
+              requests: { cpu: 10m, memory: 64Mi }
+              limits: { memory: 150Mi }
+          dashboardProviders:
+            providers.yaml:
+              apiVersion: 1
+              providers:
+                - name: marketly
+                  folder: Marketly
+                  type: file
+                  options:
+                    path: /var/lib/grafana/dashboards/marketly
+          dashboards:
+            marketly:
+              marketly-services:
+                json: |
+                  {
+                    "uid": "marketly-services", "title": "Marketly services",
+                    "schemaVersion": 39, "refresh": "30s", "time": { "from": "now-30m", "to": "now" },
+                    "panels": [
+                      { "id": 1, "type": "stat", "title": "Services up (of 7)",
+                        "gridPos": { "x": 0, "y": 0, "w": 6, "h": 8 },
+                        "datasource": { "type": "prometheus", "uid": "prometheus" },
+                        "targets": [ { "refId": "A", "expr": "sum(up{job=\"marketly\"})" } ] },
+                      { "id": 2, "type": "timeseries", "title": "Requests per second",
+                        "gridPos": { "x": 6, "y": 0, "w": 18, "h": 8 },
+                        "datasource": { "type": "prometheus", "uid": "prometheus" },
+                        "targets": [ { "refId": "A", "legendFormat": "{{service}}",
+                          "expr": "sum by (service) (rate(http_requests_total{job=\"marketly\", route!~\".*(health|metrics).*\"}[2m]))" } ] },
+                      { "id": 3, "type": "timeseries", "title": "Server errors (5xx) per second",
+                        "gridPos": { "x": 0, "y": 8, "w": 24, "h": 7 },
+                        "datasource": { "type": "prometheus", "uid": "prometheus" },
+                        "targets": [ { "refId": "A", "legendFormat": "{{service}}",
+                          "expr": "sum by (service) (rate(http_requests_total{job=\"marketly\", status=~\"5..\"}[2m]))" } ] },
+                      { "id": 4, "type": "timeseries", "title": "Memory used",
+                        "gridPos": { "x": 0, "y": 15, "w": 12, "h": 8 },
+                        "datasource": { "type": "prometheus", "uid": "prometheus" },
+                        "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+                        "targets": [ { "refId": "A", "legendFormat": "{{service}}",
+                          "expr": "process_resident_memory_bytes{job=\"marketly\"}" } ] },
+                      { "id": 5, "type": "timeseries", "title": "CPU cores used",
+                        "gridPos": { "x": 12, "y": 15, "w": 12, "h": 8 },
+                        "datasource": { "type": "prometheus", "uid": "prometheus" },
+                        "targets": [ { "refId": "A", "legendFormat": "{{service}}",
+                          "expr": "rate(process_cpu_seconds_total{job=\"marketly\"}[2m])" } ] }
+                    ]
+                  }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true      # the Prometheus CRDs are too big for a normal apply
