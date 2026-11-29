@@ -1,4 +1,4 @@
 replicas: 1
 
 image: ghcr.io/depi-ecom/ecom-web
-tag: "1c339f6d9c1e5793312489ef79db2767a7641296"
+tag: "4532c221627b84fc0b1189927cbc274abd48915e"
