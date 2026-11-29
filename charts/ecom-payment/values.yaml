@@ -1,4 +1,4 @@
 replicas: 1
 
 image: ghcr.io/depi-ecom/ecom-payment
-tag: "424a2e19beef5bedd6e3f9219638535f06f8f306"
+tag: "4926aba756e17a0f0a1c6bc4957dd2116c449cfb"
