@@ -4,4 +4,4 @@ frontendOrigin: http://13.216.149.157
 replicas: 1
 
 image: ghcr.io/depi-ecom/ecom-api-gateway
-tag: "ff8059bf452bf4416fcfbd79fc69a37dab5cdace"
+tag: "8cf53387cfab2e9405fa071fb57f6902429b0814"
